@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, user-scalable=no" />
+  <title>Etkileşim Asistanı</title>
+  <link rel="manifest" href="manifest.json" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Etkileşim" />
+  <style>
+    :root {
+      --bg: #F2F2F7; --card: #FFFFFF; --text: #1C1C1E; --sub: #6E6E73;
+      --blue: #007AFF; --major: #FF3B30; --moderate: #FF9500; --minor: #FFCC00; --none: #34C759;
+    }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif; }
+    body {
+      margin: 0; background: var(--bg); color: var(--text);
+      padding: env(safe-area-inset-top) 16px env(safe-area-inset-bottom) 16px;
+    }
+    header { display: flex; justify-content: space-between; align-items: center; padding: 14px 0 8px; }
+    h1 { font-size: 24px; margin: 0; font-weight: 700; }
+    .icon-btn { background: none; border: none; font-size: 20px; cursor: pointer; color: var(--blue); }
+    .search-box { position: relative; margin-top: 8px; }
+    input[type="text"], input[type="password"] {
+      width: 100%; padding: 12px 14px; border-radius: 12px; border: 1px solid #D1D1D6;
+      font-size: 16px; background: var(--card); outline: none;
+    }
+    .suggestions {
+      position: absolute; top: 100%; left: 0; right: 0; background: var(--card);
+      border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,0.12); z-index: 10;
+      margin-top: 4px; max-height: 240px; overflow-y: auto; display: none;
+    }
+    .suggestion-item {
+      padding: 12px 14px; border-bottom: 1px solid #F2F2F7; cursor: pointer;
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .suggestion-item:last-child { border-bottom: none; }
+    .suggestion-sub { font-size: 12px; color: var(--sub); }
+    .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+    .chip {
+      background: #E5E5EA; padding: 6px 12px; border-radius: 20px; font-size: 14px;
+      display: flex; align-items: center; gap: 6px; font-weight: 500;
+    }
+    .chip button { border: none; background: none; color: #6E6E73; font-weight: bold; cursor: pointer; padding: 0; }
+    .primary-btn {
+      width: 100%; padding: 14px; border-radius: 12px; border: none;
+      background: var(--blue); color: #FFF; font-size: 16px; font-weight: 600; cursor: pointer;
+    }
+    .primary-btn:disabled { opacity: 0.5; }
+    .card {
+      background: var(--card); border-radius: 14px; padding: 14px; margin-top: 12px;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.06);
+    }
+    .card-header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .badge {
+      padding: 4px 10px; border-radius: 8px; font-size: 12px; font-weight: 700; color: #FFF; text-transform: uppercase;
+    }
+    .Major { background: var(--major); }
+    .Moderate { background: var(--moderate); }
+    .Minor { background: var(--minor); color: #1C1C1E; }
+    .None { background: var(--none); }
+    .mech { font-size: 14px; color: var(--text); margin-top: 8px; line-height: 1.45; }
+    .ai-box {
+      margin-top: 10px; padding: 10px; background: #F5F7FF; border-left: 3px solid var(--blue);
+      border-radius: 8px; font-size: 14px; line-height: 1.5;
+    }
+    .small-btn {
+      margin-top: 8px; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--blue);
+      background: #FFF; color: var(--blue); font-size: 13px; font-weight: 600; cursor: pointer;
+    }
+    .modal {
+      display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.4);
+      align-items: center; justify-content: center; padding: 20px; z-index: 20;
+    }
+    .modal-content { background: var(--card); padding: 20px; border-radius: 16px; width: 100%; max-width: 360px; }
+    .disclaimer { font-size: 11px; color: var(--sub); text-align: center; margin: 20px 0; }
+  </style>
+</head>
+<body>
+
+  <header>
+    <h1>İlaç Etkileşimi</h1>
+    <button class="icon-btn" onclick="toggleSettings()" title="API Ayarları">⚙️</button>
+  </header>
+
+  <div class="search-box">
+    <input type="text" id="searchInput" placeholder="Etken madde ara (TR veya EN)..." autocomplete="off" />
+    <div class="suggestions" id="suggestions"></div>
+  </div>
+
+  <div class="chips" id="selectedChips"></div>
+
+  <button class="primary-btn" id="checkBtn" onclick="checkInteractions()" disabled>
+    Etkileşimleri Kontrol Et (En az 2 ilaç)
+  </button>
+
+  <div id="results"></div>
+
+  <div class="disclaimer">
+    Bilgilendirme ve karar destek amaçlıdır; klinik karar yerine geçmez. Yerel veri: DDInter/ATC prototip seti.
+  </div>
+
+  <!-- API Anahtarı Ayar Penceresi -->
+  <div class="modal" id="settingsModal">
+    <div class="modal-content">
+      <h3 style="margin-top:0;">Gemini API Ayarı</h3>
+      <p style="font-size:13px; color:var(--sub);">
+        Ücretsiz Google AI Studio anahtarını gir. Anahtar sadece bu telefonun yerel hafızasında saklanır.
+      </p>
+      <input type="password" id="apiKeyInput" placeholder="AIza..." />
+      <div style="display:flex; gap:8px; margin-top:12px;">
+        <button class="primary-btn" onclick="saveApiKey()">Kaydet</button>
+        <button class="primary-btn" style="background:#8E8E93;" onclick="toggleSettings()">Kapat</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+  // 1. YEREL SÖZLÜK (ATC Kodlu TR / EN Eşleştirmesi - İleride harici db.json'dan çekilecek)
+  const DRUGS = [
+    { atc: "N06AB03", tr: "Fluoksetin", en: "Fluoxetine" },
+    { atc: "N06AB06", tr: "Sertralin", en: "Sertraline" },
+    { atc: "N06AB08", tr: "Fluvoksamin", en: "Fluvoxamine" },
+    { atc: "N05AH02", tr: "Klozapin", en: "Clozapine" },
+    { atc: "N05AH04", tr: "Ketiapin", en: "Quetiapine" },
+    { atc: "N05AN01", tr: "Lityum", en: "Lithium" },
+    { atc: "N03AF01", tr: "Karbamazepin", en: "Carbamazepine" },
+    { atc: "N02AX02", tr: "Tramadol", en: "Tramadol" },
+    { atc: "N02CA02", tr: "Ergotamin", en: "Ergotamine" },
+    { atc: "M01AE01", tr: "İbuprofen", en: "Ibuprofen" },
+    { atc: "N02BE01", tr: "Parasetamol", en: "Acetaminophen / Paracetamol" }
+  ];
+
+  // 2. YEREL DETERMINISTIK ETKİLEŞİM TABLOSU (DDInter formatı örneği)
+  const INTERACTIONS = {
+    "N02AX02|N06AB03": { severity: "Major", summary: "Serotonin sendromu riski ve CYP2D6 inhibisyonu nedeniyle tramadol analjezik etkisinde azalma." },
+    "N02CA02|N06AB03": { severity: "Major", summary: "Serotonin sendromu ve vazospazm/ergotizm riskinde artış." },
+    "N05AH02|N06AB08": { severity: "Major", summary: "Güçlü CYP1A2 inhibisyonu nedeniyle klozapin plazma düzeyinde belirgin artış ve toksisite riski." },
+    "M01AE01|N05AN01": { severity: "Major", summary: "NSAİİ'ler renal lityum klirensini azaltarak lityum toksisitesine yol açabilir." },
+    "N03AF01|N05AH04": { severity: "Major", summary: "Güçlü CYP3A4 indüksiyonu ketiapin serum düzeylerini ciddi oranda düşürür." },
+    "M01AE01|N06AB06": { severity: "Moderate", summary: "Trombosit agregasyonunda aditif inhibisyon nedeniyle gastrointestinal kanama riskinde artış." }
+  };
+
+  let selectedDrugs = [];
+
+  // Türkçe karakter normalizasyonu (ör. "İbu" veya "ibu" veya "kloz" yazıldığında sorunsuz eşleşir)
+  function normalize(str) {
+    return str.toLocaleLowerCase('tr').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ı/g, 'i');
+  }
+
+  const searchInput = document.getElementById('searchInput');
+  const suggestionsBox = document.getElementById('suggestions');
+
+  searchInput.addEventListener('input', () => {
+    const q = normalize(searchInput.value.trim());
+    if (!q) { suggestionsBox.style.display = 'none'; return; }
+
+    const matches = DRUGS.filter(d =>
+      !selectedDrugs.some(s => s.atc === d.atc) &&
+      (normalize(d.tr).includes(q) || normalize(d.en).includes(q))
+    );
+
+    if (matches.length === 0) {
+      suggestionsBox.innerHTML = `<div class="suggestion-item" style="color:var(--sub);">Sonuç bulunamadı</div>`;
+    } else {
+      suggestionsBox.innerHTML = matches.map(d => `
+        <div class="suggestion-item" onclick="addDrug('${d.atc}')">
+          <div><strong>${d.tr}</strong> <span class="suggestion-sub">(${d.en})</span></div>
+          <span class="suggestion-sub">${d.atc}</span>
+        </div>
+      `).join('');
+    }
+    suggestionsBox.style.display = 'block';
+  });
+
+  function addDrug(atc) {
+    const drug = DRUGS.find(d => d.atc === atc);
+    if (drug && !selectedDrugs.some(s => s.atc === atc)) {
+      selectedDrugs.push(drug);
+      renderChips();
+    }
+    searchInput.value = '';
+    suggestionsBox.style.display = 'none';
+  }
+
+  function removeDrug(atc) {
+    selectedDrugs = selectedDrugs.filter(d => d.atc !== atc);
+    renderChips();
+  }
+
+  function renderChips() {
+    document.getElementById('selectedChips').innerHTML = selectedDrugs.map(d => `
+      <div class="chip">${d.tr} <button onclick="removeDrug('${d.atc}')">✕</button></div>
+    `).join('');
+    const btn = document.getElementById('checkBtn');
+    btn.disabled = selectedDrugs.length < 2;
+    btn.textContent = selectedDrugs.length < 2 ? "Etkileşimleri Kontrol Et (En az 2 ilaç)" : `Etkileşimleri Kontrol Et (${selectedDrugs.length} ilaç)`;
+  }
+
+  // 3. YEREL KONTROL (Offline çalışır)
+  function checkInteractions() {
+    const resultsDiv = document.getElementById('results');
+    resultsDiv.innerHTML = '';
+
+    for (let i = 0; i < selectedDrugs.length; i++) {
+      for (let j = i + 1; j < selectedDrugs.length; j++) {
+        const d1 = selectedDrugs[i], d2 = selectedDrugs[j];
+        const key = [d1.atc, d2.atc].sort().join('|');
+        const found = INTERACTIONS[key] || { severity: "None", summary: "Yerel veritabanında tanımlı direkt etkileşim bulunamadı." };
+        const boxId = `ai-${i}-${j}`;
+
+        resultsDiv.innerHTML += `
+          <div class="card">
+            <div class="card-header">
+              <strong>${d1.tr} + ${d2.tr}</strong>
+              <span class="badge ${found.severity}">${found.severity}</span>
+            </div>
+            <div class="mech">${found.summary}</div>
+            <button class="small-btn" onclick="explainWithAI('${d1.en}', '${d2.en}', '${found.severity}', '${found.summary}', '${boxId}')">
+              ✨ Yapay Zeka ile Mekanizmayı Açıkla
+            </button>
+            <div id="${boxId}"></div>
+          </div>
+        `;
+      }
+    }
+  }
+
+  // 4. HİBRİT KATMAN: Gemini API ile Mekanizma ve Klinik İzlem Açıklaması
+  async function explainWithAI(drug1, drug2, severity, localSummary, boxId) {
+    const apiKey = localStorage.getItem('gemini_api_key');
+    const box = document.getElementById(boxId);
+
+    if (!apiKey) {
+      box.innerHTML = `<div class="ai-box">Önce sağ üstteki ⚙️ simgesinden ücretsiz Gemini API anahtarını kaydetmelisin.</div>`;
+      return;
+    }
+
+    box.innerHTML = `<div class="ai-box">Analiz ediliyor...</div>`;
+
+    const prompt = `Aşağıdaki iki ilaç arasındaki etkileşimi klinik farmakoloji açısından Türkçe, kısa ve madde işaretli açıkla:
+İlaçlar: ${drug1} ve ${drug2}
+Yerel Veritabanı Sınıflandırması: ${severity}
+Yerel Özet: ${localSummary}
+
+Kurallar:
+1. Sınıflandırmayı (${severity}) değiştirme; eğer yerel veritabanında 'None' görünüyorsa ancak klinik olarak önemli bir farmakodinamik/farmakokinetik risk varsa bunu ayrıca uyar.
+2. En fazla 3 kısa madde yaz: Mekanizma (CYP/reseptör), Klinik Risk, İzlem/Öneri.`;
+
+    try {
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+      });
+      const data = await res.json();
+      const text = data.candidates?.[0]?.content?.parts?.[0]?.text || "Yanıt alınamadı. API anahtarını kontrol et.";
+      box.innerHTML = `<div class="ai-box">${text.replace(/\n/g, '<br>')}</div>`;
+    } catch (err) {
+      box.innerHTML = `<div class="ai-box">Bağlantı hatası: İnternet bağlantını kontrol et (yerel sınıflandırma çevrimdışı çalışmaya devam eder).</div>`;
+    }
+  }
+
+  function toggleSettings() {
+    const modal = document.getElementById('settingsModal');
+    const isOpen = modal.style.display === 'flex';
+    modal.style.display = isOpen ? 'none' : 'flex';
+    if (!isOpen) document.getElementById('apiKeyInput').value = localStorage.getItem('gemini_api_key') || '';
+  }
+
+  function saveApiKey() {
+    localStorage.setItem('gemini_api_key', document.getElementById('apiKeyInput').value.trim());
+    toggleSettings();
+  }
+
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./sw.js');
+  }
+</script>
+</body>
+</html>
